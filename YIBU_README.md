@@ -1,4 +1,4 @@
-# 一步
+# 阿柴记事本
 
 Android 优先的离线日常清单。写下任务，做完划掉。大任务可以在原地拆成小步骤。
 
@@ -9,9 +9,9 @@ Android 优先的离线日常清单。写下任务，做完划掉。大任务可
 
 ## Android 安装
 
-打开 [GitHub 构建记录](https://github.com/fbychilde-del/medication-log/actions/workflows/yibu-android.yml)，选择「一步」构建分支最近一次成功运行，下载 `yibu-debug-apk`，解压后在 Android 手机上打开 `yibu-debug.apk`。系统可能会要求允许当前文件管理器安装应用。
+打开 [GitHub 构建记录](https://github.com/fbychilde-del/medication-log/actions/workflows/yibu-android.yml)，选择 `yibu-android-mvp` 构建分支最近一次成功运行，下载 `yibu-debug-apk`，解压后在 Android 手机上打开 `yibu-debug.apk`。系统可能会要求允许当前文件管理器安装应用。
 
-新版应用 ID 是 `app.yibu.research`，版本为 `2.0.0`。Android 只有在签名匹配时才允许覆盖安装。GitHub 托管运行器生成的调试签名可能与手上的旧包不同。
+桌面应用名称为「阿柴记事本」，版本为 `2.0.1`，应用 ID 是 `app.yibu.research`。Android 只有在签名匹配时才允许覆盖安装。GitHub 托管运行器生成的调试签名可能与手上的旧包不同。
 
 ## 本地运行
 
