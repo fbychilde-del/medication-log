@@ -1,14 +1,45 @@
-# 一步 · 研究行动 Android 构建
+# 一步
 
-此分支在原有服药记录项目之外增加「一步」研究 App 的独立构建。
+Android 优先的离线日常清单。写下任务，做完划掉。大任务可以在原地拆成小步骤。
 
-2026-10-26 已成功构建 APK：[下载入口与构建记录](https://github.com/fbychilde-del/medication-log/actions/runs/40270756715)。产物名为 yibu-debug-apk；GitHub 在线产物保留至 2026-11-25，本地副本已保存。
+- 添加、改名、删除和撤销都在同一张清单。添加框支持回车连续输入。
+- 小步骤全部勾完后自动划掉主任务。未完成的旧任务收在「之前的任务」，可以带到今天或移除。
+- 独立的 5 分钟和 25 分钟计时可暂停、继续或结束。切换到后台时，剩余时间按设备时间计算。
+- 「焦糖纸本」界面内置霞鹜文楷和阿柴贴纸。减少动态效果和深色模式跟随设备设置。
 
-- 源码与 Android 工程：`yibu-source.zip`，解压后为 `yibu/`。
-- 打包流程：`.github/workflows/yibu-android.yml`，显示名 **Build Yibu Android APK**。
-- 推送本分支的新版本源码包会自动打包；原有服药记录文件与流程保留。
-- 构建成功后，进入 Actions 对应运行，在 Artifacts 下载 **yibu-debug-apk**，其中的 `yibu-debug.apk` 可传到 Android 手机上安装。
-- 这是自用调试包；系统通知与后台行为仍需在真机验收。长期更新应改用固定签名，先备份再升级。
-- 详细使用、隐私与备份、环境要求、打包说明见源码包中的 `README.md` 与 `VALIDATION.md`。
+## Android 安装
 
-源码包不包含本机研究任务或日志数据。网页版和 APK 的本地数据各自独立，可用 App 内备份迁移。
+打开 [GitHub 构建记录](https://github.com/fbychilde-del/medication-log/actions/workflows/yibu-android.yml)，选择「一步」构建分支最近一次成功运行，下载 `yibu-debug-apk`，解压后在 Android 手机上打开 `yibu-debug.apk`。系统可能会要求允许当前文件管理器安装应用。
+
+新版应用 ID 是 `app.yibu.research`，版本为 `2.0.0`。Android 只有在签名匹配时才允许覆盖安装。GitHub 托管运行器生成的调试签名可能与手上的旧包不同。
+
+## 本地运行
+
+需要 Node.js 22 或更高版本和 pnpm 11.25.0。本项目使用 Vite 和 Capacitor。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test
+pnpm dev
+```
+
+要检查 PWA 安装和离线加载，运行 `pnpm build` 和 `pnpm preview`。PWA 需要 HTTPS 或 localhost。原生 Android 包自带网页、字体和图片资源。
+
+## 本地编译 APK
+
+设置 Java 21 和 Android SDK Platform 36，并安装 Build Tools 36.0.0。
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm android:prepare
+cd android
+.\gradlew.bat assembleDebug
+```
+
+APK 输出到 `android/app/build/outputs/apk/debug/app-debug.apk`。Linux 使用 `./gradlew assembleDebug`。GitHub Actions 在现有构建分支上解压 `yibu-source.zip`，运行测试并上传 APK 与 SHA-256 校验文件。
+
+## 本地数据
+
+清单和计时存在当前安装的 IndexedDB 中。不同设备和浏览器各自保存。升级继续使用原本的数据库和记录格式，新增日期与子步骤字段。卸载或清理应用数据会清空本机记录。
+
+霞鹜文楷按 SIL 开放字体许可证发布，许可证见 `public/licenses/LXGW-WenKai-GB-Lite-OFL.txt`。
