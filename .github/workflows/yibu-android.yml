@@ -1,77 +1,127 @@
-name: Build Yibu Android APK
+name: Build Ashiba Android APK
 
 on:
   workflow_dispatch:
   push:
     branches: [yibu-android-mvp]
-    paths:
-      - 'yibu/**'
-      - 'yibu-source.zip'
-      - '.github/workflows/yibu-android.yml'
+    paths: [yibu-source.zip]
 
 permissions:
   contents: read
 
 concurrency:
   group: yibu-apk-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  apk:
+  build:
+    if: github.repository == 'fbychilde-del/medication-log' && github.ref == 'refs/heads/yibu-android-mvp'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
         working-directory: yibu
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-      - name: Extract Yibu project
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Extract app source
         working-directory: .
         run: unzip -q yibu-source.zip
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 11.25.0
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: yibu/pnpm-lock.yaml
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - name: Install Android SDK 36
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Test data and timer rules
-        run: pnpm test
-      - name: Build web app and prepare Android
-        run: pnpm android:prepare
-      - name: Build debug APK
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm android:prepare
+      - name: Build unsigned APK
         working-directory: yibu/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-      - name: Name APK and record checksum
-        run: |
-          mkdir -p apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk apk/yibu-debug.apk
-          cd apk
-          sha256sum yibu-debug.apk > SHA256SUMS.txt
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          ./gradlew assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
         with:
-          name: yibu-debug-apk
-          path: yibu/apk/
+          name: ashiba-unsigned
+          path: yibu/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: ashiba-android-signing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ashiba-unsigned
+          path: unsigned
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - run: sdkmanager 'build-tools;36.0.0'
+      - name: Sign and verify the APK
+        env:
+          ASHIBA_KEYSTORE_BASE64: ${{ secrets.ASHIBA_KEYSTORE_BASE64 }}
+          ASHIBA_KEYSTORE_PASSWORD: ${{ secrets.ASHIBA_KEYSTORE_PASSWORD }}
+          ASHIBA_SIGNING_CERT_SHA256: ${{ vars.ASHIBA_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          expected="${ASHIBA_SIGNING_CERT_SHA256:-}"
+          expected="${expected,,}"
+          if [[ -z "${ASHIBA_KEYSTORE_BASE64:-}" || -z "${ASHIBA_KEYSTORE_PASSWORD:-}" || ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo '::error::Configure the signing key, password and certificate SHA-256 in ashiba-android-signing.'
+            exit 1
+          fi
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          unsigned="$PWD/unsigned/app-release-unsigned.apk"
+          badging="$("$tools/aapt2" dump badging "$unsigned")"
+          if [[ "$badging" != *"package: name='app.yibu.research' "* ]]; then
+            echo '::error::Unexpected Android application ID.'
+            exit 1
+          fi
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/ashiba-signing.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s' "$ASHIBA_KEYSTORE_BASE64" | base64 --decode > "$work/ashiba.p12"
+          unset ASHIBA_KEYSTORE_BASE64
+          "$tools/zipalign" -P 16 -f 4 "$unsigned" "$work/aligned.apk"
+          "$tools/apksigner" sign --ks "$work/ashiba.p12" --ks-type PKCS12 --ks-key-alias ashiba \
+            --ks-pass env:ASHIBA_KEYSTORE_PASSWORD --key-pass env:ASHIBA_KEYSTORE_PASSWORD \
+            --out "$work/ashiba.apk" "$work/aligned.apk"
+          unset ASHIBA_KEYSTORE_PASSWORD
+          certificates="$("$tools/apksigner" verify --print-certs "$work/ashiba.apk")"
+          actual="$(awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest: / {print tolower($2)}' <<< "$certificates")"
+          if [[ "$actual" != "$expected" ]]; then
+            echo '::error::APK signature does not match the registered release certificate.'
+            exit 1
+          fi
+          mkdir -p apk
+          cp "$work/ashiba.apk" apk/ashiba.apk
+          (cd apk && sha256sum ashiba.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ashiba-release-apk
+          path: apk/
           if-no-files-found: error
           retention-days: 30
