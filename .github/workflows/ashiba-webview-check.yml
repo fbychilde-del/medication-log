@@ -1,0 +1,60 @@
+name: Check Ashiba list motion in Android
+on:
+  push:
+    branches: [ashiba-list-motion-android-check]
+    paths: [ashiba-motion-check-source.zip, .github/workflows/ashiba-webview-check.yml]
+permissions:
+  contents: read
+jobs:
+  webview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q ashiba-motion-check-source.zip
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: yibu/pnpm-lock.yaml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Prepare Android SDK and virtual device
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          echo no | avdmanager create avd --name ashiba-check --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
+      - name: Build test APK
+        working-directory: yibu
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm android:prepare
+          chmod +x android/gradlew
+          ./android/gradlew -p android assembleDebug --no-daemon
+      - name: Install and exercise the Android app
+        working-directory: yibu
+        run: |
+          emulator -avd ashiba-check -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/ashiba-emulator.log 2>&1 &
+          trap 'tail -60 /tmp/ashiba-emulator.log' EXIT
+          timeout 210 adb wait-for-device
+          timeout 210 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          adb shell wm size
+          adb shell dumpsys webviewupdate
+          adb install android/app/build/outputs/apk/debug/app-debug.apk
+          adb shell input keyevent 82
+          adb shell am start -W -n app.yibu.research/.MainActivity
+          app_pid=$(adb shell pidof -s app.yibu.research | tr -d '\r')
+          adb forward tcp:9222 "localabstract:webview_devtools_remote_$app_pid"
+          node ashiba-list-motion-check.cjs
